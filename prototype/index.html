@@ -1,0 +1,1194 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Road Monitor RK — мониторинг дорожных покрытий Астаны</title>
+
+<!-- Leaflet -->
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css"/>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+
+<style>
+:root {
+  --bg: #f4f4ef;
+  --surface: #ffffff;
+  --surface-2: #fafaf6;
+  --border: #e2e2dc;
+  --border-strong: #c8c8c0;
+  --text: #1a1a1a;
+  --text-muted: #6b6b66;
+  --accent: #0c447c;
+  --accent-bg: #e6f1fb;
+  --warning: #BA7517;
+  --warning-bg: #faeeda;
+  --danger: #A32D2D;
+  --danger-bg: #fcebeb;
+  --success: #3b6d11;
+  --success-bg: #eaf3de;
+  --radius: 8px;
+  --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; padding: 0; font-family: var(--font); color: var(--text); background: var(--bg); font-size: 14px; }
+button { font-family: inherit; font-size: 14px; cursor: pointer; }
+input, select, textarea { font-family: inherit; font-size: 14px; }
+
+/* -- Layout -- */
+.app { display: grid; grid-template-rows: 56px 1fr; height: 100vh; }
+.topbar {
+  display: flex; align-items: center; gap: 16px; padding: 0 20px;
+  background: var(--surface); border-bottom: 1px solid var(--border);
+}
+.logo { font-weight: 500; font-size: 16px; }
+.logo .accent { color: var(--accent); }
+.tabs { display: flex; gap: 4px; margin-left: 24px; }
+.tab {
+  padding: 8px 14px; border: 0; background: transparent; color: var(--text-muted);
+  border-radius: var(--radius); font-weight: 400;
+}
+.tab.active { background: var(--accent-bg); color: var(--accent); font-weight: 500; }
+.tab:hover:not(.active) { background: var(--surface-2); }
+.spacer { flex: 1; }
+.role-switch { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-muted); }
+.role-switch select {
+  padding: 6px 10px; border: 1px solid var(--border-strong); border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.layout { display: grid; grid-template-columns: 280px 1fr 360px; overflow: hidden; }
+@media (max-width: 1200px) {
+  .layout { grid-template-columns: 240px 1fr 320px; }
+}
+
+/* -- Left sidebar -- */
+.sidebar {
+  background: var(--surface); border-right: 1px solid var(--border);
+  overflow-y: auto; padding: 16px;
+}
+.sidebar h2 {
+  font-size: 13px; font-weight: 500; text-transform: uppercase;
+  color: var(--text-muted); margin: 0 0 12px; letter-spacing: 0.04em;
+}
+.stat-card {
+  background: var(--surface-2); border-radius: var(--radius); padding: 12px;
+  margin-bottom: 8px;
+}
+.stat-card .label { font-size: 12px; color: var(--text-muted); }
+.stat-card .value { font-size: 22px; font-weight: 500; margin-top: 2px; }
+.stat-card .delta { font-size: 12px; margin-top: 2px; }
+.stat-card.danger { background: var(--danger-bg); }
+.stat-card.danger .value { color: var(--danger); }
+.stat-card.warning { background: var(--warning-bg); }
+.stat-card.warning .value { color: var(--warning); }
+.stat-card.success { background: var(--success-bg); }
+.stat-card.success .value { color: var(--success); }
+
+.filter-group { margin-bottom: 16px; }
+.filter-group label { display: block; font-size: 13px; margin-bottom: 6px; color: var(--text-muted); }
+.filter-group input, .filter-group select {
+  width: 100%; padding: 6px 10px;
+  border: 1px solid var(--border-strong); border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.legend { margin-top: 8px; }
+.legend-item { display: flex; align-items: center; gap: 8px; font-size: 13px; padding: 4px 0; }
+.legend-swatch { width: 16px; height: 4px; border-radius: 2px; }
+
+/* -- Main map -- */
+.main { position: relative; background: var(--bg); }
+#map { width: 100%; height: 100%; }
+.map-overlay {
+  position: absolute; bottom: 20px; left: 20px; z-index: 500;
+  background: var(--surface); padding: 12px 16px;
+  border-radius: var(--radius); border: 1px solid var(--border);
+  box-shadow: 0 2px 8px rgba(0,0,0,0.06);
+  font-size: 13px;
+}
+
+/* -- Right panel -- */
+.detail {
+  background: var(--surface); border-left: 1px solid var(--border);
+  overflow-y: auto; padding: 16px;
+}
+.detail h2 { font-size: 16px; font-weight: 500; margin: 0 0 4px; }
+.detail .subtitle { color: var(--text-muted); font-size: 13px; margin-bottom: 16px; }
+.kv { display: grid; grid-template-columns: max-content 1fr; gap: 8px 12px; font-size: 13px; margin-bottom: 16px; }
+.kv .k { color: var(--text-muted); }
+.kv .v { font-weight: 500; }
+.badge {
+  display: inline-block; padding: 2px 10px; border-radius: 12px;
+  font-size: 12px; font-weight: 500;
+}
+.badge.active { background: var(--success-bg); color: var(--success); }
+.badge.expiring { background: var(--warning-bg); color: var(--warning); }
+.badge.expired { background: #f0f0ec; color: var(--text-muted); }
+.badge.open { background: var(--warning-bg); color: var(--warning); }
+.badge.in_progress { background: var(--accent-bg); color: var(--accent); }
+.badge.resolved { background: var(--success-bg); color: var(--success); }
+.badge.overdue { background: var(--danger-bg); color: var(--danger); }
+.badge.draft { background: #ececea; color: #6b6b66; }
+
+.btn {
+  padding: 8px 14px; border-radius: var(--radius); border: 1px solid var(--border-strong);
+  background: var(--surface); color: var(--text); font-weight: 400;
+  display: inline-flex; align-items: center; gap: 6px;
+}
+.btn:hover { background: var(--surface-2); }
+.btn.primary { background: var(--accent); color: white; border-color: var(--accent); }
+.btn.primary:hover { background: #0d4f8d; }
+.btn.danger { background: var(--danger); color: white; border-color: var(--danger); }
+.btn.success { background: var(--success); color: white; border-color: var(--success); }
+.btn.small { padding: 4px 10px; font-size: 12px; }
+.btn-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+
+.empty {
+  text-align: center; padding: 40px 20px; color: var(--text-muted); font-size: 13px;
+}
+.empty svg { width: 40px; height: 40px; opacity: 0.3; margin-bottom: 8px; }
+
+.ticket-card {
+  border: 1px solid var(--border); border-radius: var(--radius);
+  padding: 12px; margin-bottom: 8px; background: var(--surface-2);
+}
+.ticket-card .title { font-weight: 500; font-size: 13px; margin-bottom: 4px; }
+.ticket-card .meta { font-size: 12px; color: var(--text-muted); margin-bottom: 8px; }
+
+/* -- Hidden tabs view (Claims, Citizen, Lawyer) -- */
+.tab-view { display: none; padding: 24px; overflow-y: auto; height: 100%; }
+.tab-view.active { display: block; }
+.tab-view h1 { font-size: 22px; font-weight: 500; margin: 0 0 4px; }
+.tab-view .subtitle { color: var(--text-muted); margin-bottom: 20px; }
+
+.tickets-table { width: 100%; border-collapse: collapse; background: var(--surface); border-radius: var(--radius); overflow: hidden; }
+.tickets-table th, .tickets-table td { padding: 10px 14px; text-align: left; border-bottom: 1px solid var(--border); font-size: 13px; }
+.tickets-table th { background: var(--surface-2); font-weight: 500; color: var(--text-muted); font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; }
+.tickets-table tr:last-child td { border-bottom: none; }
+.tickets-table tr.clickable { cursor: pointer; }
+.tickets-table tr.clickable:hover { background: var(--surface-2); }
+
+/* -- Citizen form -- */
+.form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; max-width: 700px; background: var(--surface); padding: 24px; border-radius: var(--radius); border: 1px solid var(--border); }
+.form-grid .full { grid-column: 1 / -1; }
+.form-grid label { display: block; font-size: 13px; font-weight: 500; margin-bottom: 6px; }
+.form-grid input, .form-grid textarea, .form-grid select {
+  width: 100%; padding: 8px 12px; border: 1px solid var(--border-strong);
+  border-radius: var(--radius); background: var(--surface);
+}
+.form-grid textarea { min-height: 80px; resize: vertical; }
+.photo-drop {
+  border: 2px dashed var(--border-strong); border-radius: var(--radius);
+  padding: 20px; text-align: center; color: var(--text-muted); font-size: 13px;
+  cursor: pointer;
+}
+.photo-drop:hover { border-color: var(--accent); color: var(--accent); }
+.photo-thumbs { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+.photo-thumbs img { width: 60px; height: 60px; object-fit: cover; border-radius: 4px; }
+.checkbox-row { display: flex; align-items: center; gap: 8px; }
+
+/* -- Modal -- */
+.modal-back {
+  display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.4); z-index: 1000;
+  align-items: center; justify-content: center; padding: 20px;
+}
+.modal-back.active { display: flex; }
+.modal {
+  background: var(--surface); border-radius: 12px; max-width: 600px; width: 100%;
+  max-height: 90vh; overflow-y: auto;
+  padding: 24px;
+}
+.modal h2 { margin: 0 0 8px; font-size: 18px; font-weight: 500; }
+.modal .close { float: right; cursor: pointer; color: var(--text-muted); font-size: 20px; line-height: 1; border: 0; background: transparent; }
+.claim-doc {
+  background: white; border: 1px solid var(--border); border-radius: var(--radius);
+  padding: 24px; font-family: "Times New Roman", serif; font-size: 13px; line-height: 1.5;
+  margin-top: 16px;
+}
+.claim-doc h3 { text-align: center; font-size: 15px; }
+
+.notice {
+  padding: 10px 14px; border-radius: var(--radius);
+  background: var(--accent-bg); color: var(--accent);
+  font-size: 13px; margin: 16px 0;
+  border-left: 3px solid var(--accent);
+}
+.notice.warning { background: var(--warning-bg); color: var(--warning); border-color: var(--warning); }
+.notice.danger { background: var(--danger-bg); color: var(--danger); border-color: var(--danger); }
+.notice.success { background: var(--success-bg); color: var(--success); border-color: var(--success); }
+
+/* Toast */
+.toast-host { position: fixed; bottom: 20px; right: 20px; z-index: 2000; display: flex; flex-direction: column; gap: 8px; }
+.toast {
+  background: var(--text); color: white; padding: 12px 16px;
+  border-radius: var(--radius); font-size: 13px; max-width: 340px;
+  box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+  animation: slideUp 0.2s ease;
+}
+.toast.success { background: var(--success); }
+.toast.warning { background: var(--warning); }
+.toast.danger { background: var(--danger); }
+@keyframes slideUp { from { transform: translateY(20px); opacity: 0; } }
+
+/* Pothole markers */
+.pothole-icon {
+  background: var(--danger); border: 2px solid white; border-radius: 50%;
+  box-shadow: 0 0 0 1px var(--danger);
+}
+.pothole-icon.warranty {
+  background: var(--warning); box-shadow: 0 0 0 1px var(--warning), 0 0 0 5px rgba(186,117,23,0.2);
+  animation: pulse 1.5s infinite;
+}
+@keyframes pulse {
+  0% { box-shadow: 0 0 0 1px var(--warning), 0 0 0 5px rgba(186,117,23,0.4); }
+  100% { box-shadow: 0 0 0 1px var(--warning), 0 0 0 12px rgba(186,117,23,0); }
+}
+</style>
+</head>
+
+<body>
+
+<div class="app">
+
+  <!-- TOPBAR -->
+  <div class="topbar">
+    <div class="logo">Road Monitor <span class="accent">RK</span></div>
+    <div class="tabs">
+      <button class="tab active" data-tab="map">Карта</button>
+      <button class="tab" data-tab="tickets">Заявки</button>
+      <button class="tab" data-tab="claims">Юр. модуль</button>
+      <button class="tab" data-tab="citizen">Сообщить о проблеме</button>
+    </div>
+    <div class="spacer"></div>
+    <div class="role-switch">
+      <span>Роль:</span>
+      <select id="role-select">
+        <option value="inspector">Инспектор</option>
+        <option value="lawyer">Юрист</option>
+        <option value="admin">Администратор</option>
+        <option value="citizen">Гражданин</option>
+      </select>
+    </div>
+  </div>
+
+  <!-- MAIN LAYOUT -->
+  <div class="layout" id="map-view">
+
+    <!-- LEFT SIDEBAR -->
+    <div class="sidebar">
+      <h2>Сводка</h2>
+      <div class="stat-card">
+        <div class="label">Договоров на укладку</div>
+        <div class="value" id="stat-contracts">—</div>
+        <div class="delta">за последние 12 месяцев</div>
+      </div>
+      <div class="stat-card success">
+        <div class="label">Сумма закупок</div>
+        <div class="value" id="stat-sum">—</div>
+        <div class="delta">по г. Астана</div>
+      </div>
+      <div class="stat-card warning">
+        <div class="label">Активных гарантий</div>
+        <div class="value" id="stat-warranties">—</div>
+        <div class="delta">участков</div>
+      </div>
+      <div class="stat-card danger">
+        <div class="label">Просроченных заявок</div>
+        <div class="value" id="stat-overdue">—</div>
+        <div class="delta">требуют претензии</div>
+      </div>
+
+      <h2 style="margin-top: 24px;">Фильтры</h2>
+      <div class="filter-group">
+        <label>Статус гарантии</label>
+        <select id="filter-warranty">
+          <option value="all">Все</option>
+          <option value="active">Активная</option>
+          <option value="expiring">Истекает в 90 дней</option>
+          <option value="expired">Истекла</option>
+        </select>
+      </div>
+      <div class="filter-group">
+        <label>Подрядчик</label>
+        <select id="filter-supplier">
+          <option value="all">Все</option>
+        </select>
+      </div>
+      <div class="filter-group">
+        <label>Показывать на карте</label>
+        <div class="checkbox-row" style="margin-bottom: 4px;">
+          <input type="checkbox" id="show-segments" checked>
+          <label for="show-segments" style="margin: 0; font-weight: 400;">Участки укладки</label>
+        </div>
+        <div class="checkbox-row">
+          <input type="checkbox" id="show-potholes" checked>
+          <label for="show-potholes" style="margin: 0; font-weight: 400;">Отметки ям (2GIS + граждане)</label>
+        </div>
+      </div>
+
+      <h2 style="margin-top: 24px;">Легенда</h2>
+      <div class="legend">
+        <div class="legend-item"><div class="legend-swatch" style="background: #3b6d11;"></div>Активная гарантия</div>
+        <div class="legend-item"><div class="legend-swatch" style="background: #BA7517;"></div>Истекает (&lt; 90 дней)</div>
+        <div class="legend-item"><div class="legend-swatch" style="background: #999;"></div>Гарантия истекла</div>
+        <div class="legend-item"><div class="legend-swatch" style="background: #A32D2D; border-radius: 50%; width: 10px; height: 10px;"></div>Яма (любая)</div>
+        <div class="legend-item"><div class="legend-swatch" style="background: #BA7517; border-radius: 50%; width: 10px; height: 10px;"></div>Яма на гарантии</div>
+      </div>
+    </div>
+
+    <!-- MAP -->
+    <div class="main">
+      <div id="map"></div>
+      <div class="map-overlay" id="map-info">
+        Кликните участок дороги или яму, чтобы увидеть детали
+      </div>
+    </div>
+
+    <!-- RIGHT PANEL -->
+    <div class="detail" id="detail-panel">
+      <div class="empty">
+        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l5.553 2.776A1 1 0 0022 18.882V8.118a1 1 0 00-1.447-.894L15 10m0 7V10m0 0L9 7"/>
+        </svg>
+        <p>Кликните участок дороги или маркер ямы, чтобы увидеть подробности</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- TICKETS VIEW -->
+  <div class="tab-view" id="tickets-view">
+    <h1>Гарантийные заявки</h1>
+    <div class="subtitle">Заявки подрядчикам на устранение дефектов на гарантийных участках</div>
+    <div style="display: flex; gap: 8px; margin-bottom: 16px;">
+      <button class="btn small ticket-filter active" data-filter="all">Все</button>
+      <button class="btn small ticket-filter" data-filter="OPEN">Открытые</button>
+      <button class="btn small ticket-filter" data-filter="IN_PROGRESS">В работе</button>
+      <button class="btn small ticket-filter" data-filter="OVERDUE">Просроченные</button>
+      <button class="btn small ticket-filter" data-filter="RESOLVED">Выполненные</button>
+    </div>
+    <table class="tickets-table">
+      <thead>
+        <tr>
+          <th>№</th>
+          <th>Создана</th>
+          <th>Участок</th>
+          <th>Подрядчик</th>
+          <th>Срок устранения</th>
+          <th>Статус</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody id="tickets-tbody"></tbody>
+    </table>
+  </div>
+
+  <!-- CLAIMS VIEW -->
+  <div class="tab-view" id="claims-view">
+    <h1>Досудебные претензии</h1>
+    <div class="subtitle">Автоматически сгенерированы для заявок в статусе OVERDUE. Требуют подписи юриста.</div>
+    <table class="tickets-table">
+      <thead>
+        <tr>
+          <th>№ претензии</th>
+          <th>Дата</th>
+          <th>Тикет</th>
+          <th>Подрядчик</th>
+          <th>Сумма требования</th>
+          <th>Статус</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody id="claims-tbody"></tbody>
+    </table>
+  </div>
+
+  <!-- CITIZEN VIEW -->
+  <div class="tab-view" id="citizen-view">
+    <h1>Сообщить о проблеме на дороге</h1>
+    <div class="subtitle">Опишите дефект дорожного покрытия. Если участок находится на гарантии — подрядчик получит заявку автоматически.</div>
+
+    <div class="form-grid">
+      <div class="full">
+        <label>Местоположение</label>
+        <input type="text" id="cit-location" placeholder="Кликните точку на карте на вкладке «Карта», либо введите адрес вручную">
+      </div>
+      <div>
+        <label>ИИН</label>
+        <input type="text" id="cit-iin" placeholder="12 цифр" maxlength="12">
+      </div>
+      <div>
+        <label>ФИО</label>
+        <input type="text" id="cit-name" placeholder="Иванов Иван Иванович">
+      </div>
+      <div>
+        <label>Контактный телефон</label>
+        <input type="text" id="cit-phone" placeholder="+7 ___ ___ __ __">
+      </div>
+      <div>
+        <label>Степень дефекта</label>
+        <select id="cit-severity">
+          <option value="1">1 — Мелкая трещина</option>
+          <option value="3" selected>3 — Заметная яма</option>
+          <option value="5">5 — Опасно для движения</option>
+        </select>
+      </div>
+      <div class="full">
+        <label>Описание</label>
+        <textarea id="cit-description" placeholder="Опишите дефект"></textarea>
+      </div>
+      <div class="full">
+        <label>Фото</label>
+        <div class="photo-drop" id="cit-photo-drop">
+          📷 Перетащите файлы или нажмите, чтобы выбрать
+        </div>
+        <input type="file" id="cit-photo-input" accept="image/*" multiple style="display:none">
+        <div class="photo-thumbs" id="cit-photos"></div>
+      </div>
+      <div class="full">
+        <div class="checkbox-row">
+          <input type="checkbox" id="cit-eotinish" checked>
+          <label for="cit-eotinish" style="margin: 0; font-weight: 400;">
+            Также отправить через <b>eOtinish</b> (электронное обращение граждан)
+          </label>
+        </div>
+      </div>
+      <div class="full">
+        <button class="btn primary" id="cit-submit">Отправить заявку</button>
+        <button class="btn" id="cit-reset">Очистить</button>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<!-- MODAL: Pretrial claim -->
+<div class="modal-back" id="claim-modal">
+  <div class="modal">
+    <button class="close" onclick="closeModal()">×</button>
+    <h2>Досудебная претензия</h2>
+    <div class="subtitle">Сгенерирована автоматически на основе заявки в статусе OVERDUE</div>
+    <div id="claim-content"></div>
+    <div class="btn-row">
+      <button class="btn primary" onclick="signClaim()">Подписать и отправить</button>
+      <button class="btn" onclick="closeModal()">Закрыть</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast-host" id="toast-host"></div>
+
+<!-- DATA & LOGIC -->
+<script>
+// ============================================================
+// MOCK DATA (имитация выгрузки из goszakup.gov.kz)
+// Структура соответствует таблицам contracts + road_segments
+// ============================================================
+const today = new Date();
+const monthsAgo = (m) => { const d = new Date(today); d.setMonth(d.getMonth() - m); return d.toISOString().slice(0,10); };
+const monthsAhead = (m) => { const d = new Date(today); d.setMonth(d.getMonth() + m); return d.toISOString().slice(0,10); };
+
+const CONTRACTS = [
+  {
+    id: 1, gz_id: 8421567, contract_number: "1024-ЗД-2024",
+    sign_date: monthsAgo(10), end_date: monthsAgo(6),
+    warranty_months: 36, warranty_until: monthsAhead(30),
+    customer_bin: "121040003217", customer_name: "ГУ «Аппарат акима города Астаны»",
+    supplier_bin: "060340003245", supplier_name: "ТОО «Астана Жол»",
+    total_sum: 845_320_000,
+    description: "Средний ремонт автомобильной дороги по пр. Кабанбай батыра (участок от пр. Туран до пр. Сарыарка). Укладка асфальтобетонного покрытия.",
+    segment: {
+      street: "проспект Кабанбай батыра",
+      from: "пр. Туран", to: "пр. Сарыарка",
+      coords: [[51.1281,71.4150],[51.1283,71.4280],[51.1286,71.4400],[51.1288,71.4520]],
+      length_m: 2680
+    }
+  },
+  {
+    id: 2, gz_id: 8517203, contract_number: "0987-ЗД-2024",
+    sign_date: monthsAgo(8), end_date: monthsAgo(5),
+    warranty_months: 36, warranty_until: monthsAhead(31),
+    customer_bin: "121040003217", customer_name: "ГУ «Аппарат акима города Астаны»",
+    supplier_bin: "070140001456", supplier_name: "ТОО «Каздорстройсити»",
+    total_sum: 612_780_000,
+    description: "Капитальный ремонт улицы Сыганак с укладкой асфальтобетонного покрытия.",
+    segment: {
+      street: "улица Сыганак",
+      from: "пр. Туран", to: "пр. Кошкарбаева",
+      coords: [[51.1175,71.4280],[51.1190,71.4310],[51.1215,71.4350],[51.1245,71.4380]],
+      length_m: 1450
+    }
+  },
+  {
+    id: 3, gz_id: 8629044, contract_number: "1158-ЗД-2023",
+    sign_date: monthsAgo(14), end_date: monthsAgo(11),
+    warranty_months: 36, warranty_until: monthsAhead(25),
+    customer_bin: "121040003217", customer_name: "ГУ «Аппарат акима города Астаны»",
+    supplier_bin: "050740008912", supplier_name: "ТОО «Жол-Курылыс»",
+    total_sum: 1_240_500_000,
+    description: "Реконструкция проспекта Республики (центральная часть) с полной заменой дорожного покрытия.",
+    segment: {
+      street: "проспект Республики",
+      from: "ул. Сейфуллина", to: "пр. Абая",
+      coords: [[51.1645,71.4090],[51.1610,71.4180],[51.1565,71.4290],[51.1500,71.4420]],
+      length_m: 3120
+    }
+  },
+  {
+    id: 4, gz_id: 8702381, contract_number: "0541-ЗД-2023",
+    sign_date: monthsAgo(15), end_date: monthsAgo(13),
+    warranty_months: 24, warranty_until: monthsAhead(11),
+    customer_bin: "121040003217", customer_name: "ГУ «Аппарат акима города Астаны»",
+    supplier_bin: "060340003245", supplier_name: "ТОО «Астана Жол»",
+    total_sum: 478_900_000,
+    description: "Средний ремонт автодороги по пр. Туран (от пр. Кабанбай батыра до ул. Бейбитшилик).",
+    segment: {
+      street: "проспект Туран",
+      from: "пр. Кабанбай батыра", to: "ул. Бейбитшилик",
+      coords: [[51.1175,71.3940],[51.1185,71.4050],[51.1195,71.4170],[51.1200,71.4280]],
+      length_m: 2210
+    }
+  },
+  {
+    id: 5, gz_id: 8821902, contract_number: "0823-ЗД-2024",
+    sign_date: monthsAgo(7), end_date: monthsAgo(3),
+    warranty_months: 36, warranty_until: monthsAhead(33),
+    customer_bin: "121040003217", customer_name: "ГУ «Аппарат акима города Астаны»",
+    supplier_bin: "121140014881", supplier_name: "ТОО «АсфальтТехАстана»",
+    total_sum: 387_650_000,
+    description: "Текущий ремонт проспекта Мангилик Ел с устройством верхнего слоя асфальтобетонного покрытия.",
+    segment: {
+      street: "проспект Мангилик Ел",
+      from: "пр. Туран", to: "ул. Бейбитшилик",
+      coords: [[51.0860,71.3920],[51.0880,71.4060],[51.0900,71.4200],[51.0920,71.4340]],
+      length_m: 1950
+    }
+  },
+  {
+    id: 6, gz_id: 8915437, contract_number: "1342-ЗД-2024",
+    sign_date: monthsAgo(5), end_date: monthsAgo(2),
+    warranty_months: 36, warranty_until: monthsAhead(34),
+    customer_bin: "121040003217", customer_name: "ГУ «Аппарат акима города Астаны»",
+    supplier_bin: "070140001456", supplier_name: "ТОО «Каздорстройсити»",
+    total_sum: 526_180_000,
+    description: "Средний ремонт проспекта Абая (от ул. Сейфуллина до пр. Туран).",
+    segment: {
+      street: "проспект Абая",
+      from: "ул. Сейфуллина", to: "пр. Туран",
+      coords: [[51.1540,71.4140],[51.1525,71.4250],[51.1510,71.4380],[51.1490,71.4540]],
+      length_m: 2580
+    }
+  },
+  {
+    id: 7, gz_id: 7321845, contract_number: "0420-ЗД-2022",
+    sign_date: monthsAgo(26), end_date: monthsAgo(22),
+    warranty_months: 36, warranty_until: monthsAhead(14),
+    customer_bin: "121040003217", customer_name: "ГУ «Аппарат акима города Астаны»",
+    supplier_bin: "050740008912", supplier_name: "ТОО «Жол-Курылыс»",
+    total_sum: 358_410_000,
+    description: "Капитальный ремонт улицы Кошкарбаева с укладкой асфальтобетонного покрытия.",
+    segment: {
+      street: "улица Кошкарбаева",
+      from: "пр. Кабанбай батыра", to: "пр. Абая",
+      coords: [[51.1370,71.4260],[51.1410,71.4280],[51.1450,71.4300],[51.1490,71.4310]],
+      length_m: 1340
+    }
+  },
+  {
+    id: 8, gz_id: 7918234, contract_number: "1156-ЗД-2023",
+    sign_date: monthsAgo(11), end_date: monthsAgo(7),
+    warranty_months: 36, warranty_until: monthsAhead(29),
+    customer_bin: "121040003217", customer_name: "ГУ «Аппарат акима города Астаны»",
+    supplier_bin: "121140014881", supplier_name: "ТОО «АсфальтТехАстана»",
+    total_sum: 692_340_000,
+    description: "Реконструкция проспекта Сарыарка с полной заменой дорожного покрытия.",
+    segment: {
+      street: "проспект Сарыарка",
+      from: "пр. Кабанбай батыра", to: "пр. Республики",
+      coords: [[51.1290,71.4400],[51.1380,71.4380],[51.1490,71.4380],[51.1610,71.4380]],
+      length_m: 3580
+    }
+  },
+];
+
+// ============================================================
+// Ямы — имитация выгрузки из 2GIS + обращений граждан
+// ============================================================
+const POTHOLES = [
+  // На гарантии (на сегментах контрактов 1, 3, 5, 7) — ДОЛЖНЫ создавать заявки
+  { id: 101, source: "2gis", lat: 51.1284, lon: 71.4350, reported_at: daysAgo(15), description: "Несколько ям после зимы", severity: 4, photo_count: 3 },
+  { id: 102, source: "2gis", lat: 51.1287, lon: 71.4475, reported_at: daysAgo(8),  description: "Просадка на полосе", severity: 3, photo_count: 2 },
+  { id: 103, source: "citizen", lat: 51.1583, lon: 71.4250, reported_at: daysAgo(22), description: "Глубокая яма у поворота", severity: 5, photo_count: 4 },
+  { id: 104, source: "2gis", lat: 51.1535, lon: 71.4200, reported_at: daysAgo(3),  description: "Колея и сетка трещин", severity: 3, photo_count: 1 },
+  { id: 105, source: "citizen", lat: 51.0905, lon: 71.4180, reported_at: daysAgo(5),  description: "Яма у автобусной остановки", severity: 4, photo_count: 2 },
+  { id: 106, source: "2gis", lat: 51.1450, lon: 71.4300, reported_at: daysAgo(11), description: "Несколько ям на участке", severity: 3, photo_count: 2 },
+
+  // Вне гарантии (старые дороги или вне сегментов) — карта показывает, но заявки не создаются
+  { id: 201, source: "2gis", lat: 51.1450, lon: 71.4100, reported_at: daysAgo(6), description: "Яма во дворе", severity: 2, photo_count: 1 },
+  { id: 202, source: "citizen", lat: 51.1700, lon: 71.4500, reported_at: daysAgo(12), description: "Разрушение покрытия", severity: 4, photo_count: 3 },
+  { id: 203, source: "2gis", lat: 51.1050, lon: 71.4350, reported_at: daysAgo(2), description: "Большая лужа из-за просадки", severity: 3, photo_count: 0 },
+  { id: 204, source: "2gis", lat: 51.1330, lon: 71.3900, reported_at: daysAgo(18), description: "Колодец проседает", severity: 3, photo_count: 1 },
+];
+
+function daysAgo(d) { const x = new Date(); x.setDate(x.getDate() - d); return x.toISOString(); }
+
+// ============================================================
+// STATE — реактивный и пересчитываемый
+// ============================================================
+const STATE = {
+  contracts: CONTRACTS,
+  potholes: POTHOLES,
+  tickets: [],           // заполняется при auto-match
+  claims: [],            // заполняется при OVERDUE
+  selectedContract: null,
+  selectedPothole: null,
+  selectedTicket: null,
+  role: "inspector",
+  tab: "map",
+  ticketFilter: "all",
+};
+
+// -- Auto-match: для каждой ямы проверяем, попадает ли на гарантийный сегмент --
+function autoMatchPotholes() {
+  STATE.tickets = [];
+  STATE.claims = [];
+
+  for (const p of STATE.potholes) {
+    for (const c of STATE.contracts) {
+      const onWarranty = new Date(c.warranty_until) > today;
+      if (!onWarranty) continue;
+      const dist = distanceToPolyline(p.lat, p.lon, c.segment.coords);
+      if (dist > 0.00018) continue; // ~20 м
+
+      // Считаем deadline = reported_at + 10 рабочих дней
+      const rep = new Date(p.reported_at);
+      const deadline = addBusinessDays(rep, 10);
+      const isOverdue = deadline < today;
+
+      // Условно: некоторые заявки инспектор уже взял в работу или закрыл, чтобы продемонстрировать все статусы
+      let status = "OPEN";
+      if (p.id === 102) status = "IN_PROGRESS";
+      if (p.id === 106) status = "RESOLVED";
+      if (isOverdue && status !== "RESOLVED") status = "OVERDUE";
+
+      const ticketId = STATE.tickets.length + 1001;
+      const ticket = {
+        id: ticketId,
+        pothole_id: p.id,
+        contract_id: c.id,
+        created_at: rep.toISOString(),
+        deadline: deadline.toISOString(),
+        status: status,
+        resolved_at: status === "RESOLVED" ? daysAgo(2) : null,
+      };
+      STATE.tickets.push(ticket);
+
+      if (status === "OVERDUE") {
+        const days_overdue = Math.max(1, Math.floor((today - deadline) / 86400000));
+        const penalty = c.total_sum * 0.001 * days_overdue;
+        STATE.claims.push({
+          id: STATE.claims.length + 5001,
+          ticket_id: ticketId,
+          claim_number: `RM-${today.getFullYear()}${String(today.getMonth()+1).padStart(2,"0")}-${String(ticketId).padStart(6,"0")}`,
+          created_at: deadline.toISOString(),
+          status: "DRAFT",
+          amount_claimed: penalty,
+          days_overdue: days_overdue,
+        });
+      }
+      break; // одна яма — один тикет
+    }
+  }
+}
+
+function addBusinessDays(d, n) {
+  const r = new Date(d);
+  let i = 0;
+  while (i < n) { r.setDate(r.getDate() + 1); if (r.getDay() !== 0 && r.getDay() !== 6) i++; }
+  return r;
+}
+
+// Простое расстояние от точки до полилинии (для прототипа)
+function distanceToPolyline(lat, lon, coords) {
+  let min = Infinity;
+  for (let i = 0; i < coords.length - 1; i++) {
+    const d = pointToSegment(lat, lon, coords[i][0], coords[i][1], coords[i+1][0], coords[i+1][1]);
+    if (d < min) min = d;
+  }
+  return min;
+}
+function pointToSegment(x, y, x1, y1, x2, y2) {
+  const A = x - x1, B = y - y1, C = x2 - x1, D = y2 - y1;
+  const dot = A*C + B*D, lenSq = C*C + D*D;
+  let t = lenSq ? dot / lenSq : -1;
+  t = Math.max(0, Math.min(1, t));
+  const dx = x - (x1 + t*C), dy = y - (y1 + t*D);
+  return Math.sqrt(dx*dx + dy*dy);
+}
+
+// ============================================================
+// FORMATTING
+// ============================================================
+const fmt = {
+  tg(n) { return Math.round(n).toLocaleString("ru-RU").replaceAll(",", " ") + " ₸"; },
+  date(d) { return new Date(d).toLocaleDateString("ru-RU"); },
+  datetime(d) { return new Date(d).toLocaleString("ru-RU", {day:"2-digit",month:"2-digit",year:"numeric",hour:"2-digit",minute:"2-digit"}); },
+  km(m) { return m >= 1000 ? (m/1000).toFixed(1) + " км" : m + " м"; },
+};
+
+function warrantyColor(c) {
+  const days_left = (new Date(c.warranty_until) - today) / 86400000;
+  if (days_left < 0) return { color: "#999", status: "expired", label: "Истекла" };
+  if (days_left < 90) return { color: "#BA7517", status: "expiring", label: `Истекает через ${Math.round(days_left)} дн.` };
+  return { color: "#3b6d11", status: "active", label: `Активна до ${fmt.date(c.warranty_until)}` };
+}
+
+// ============================================================
+// MAP
+// ============================================================
+const map = L.map("map", { zoomControl: true }).setView([51.135, 71.43], 12);
+L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+  maxZoom: 19,
+  attribution: '&copy; OpenStreetMap | Road Monitor RK (прототип)',
+}).addTo(map);
+
+const segmentLayer = L.layerGroup().addTo(map);
+const potholeLayer = L.layerGroup().addTo(map);
+
+function renderMap() {
+  segmentLayer.clearLayers();
+  potholeLayer.clearLayers();
+
+  const filterStatus = document.getElementById("filter-warranty").value;
+  const filterSupplier = document.getElementById("filter-supplier").value;
+  const showSegments = document.getElementById("show-segments").checked;
+  const showPotholes = document.getElementById("show-potholes").checked;
+
+  if (showSegments) {
+    for (const c of STATE.contracts) {
+      const w = warrantyColor(c);
+      if (filterStatus !== "all" && filterStatus !== w.status) continue;
+      if (filterSupplier !== "all" && filterSupplier !== c.supplier_bin) continue;
+
+      const poly = L.polyline(c.segment.coords, {
+        color: w.color, weight: 6, opacity: 0.85, lineCap: "round",
+      });
+      poly.on("click", () => selectContract(c.id));
+      poly.bindTooltip(`${c.segment.street} • ${c.supplier_name}`, { sticky: true });
+      poly.addTo(segmentLayer);
+    }
+  }
+
+  if (showPotholes) {
+    for (const p of STATE.potholes) {
+      const ticket = STATE.tickets.find(t => t.pothole_id === p.id);
+      const isWarranty = !!ticket;
+      const icon = L.divIcon({
+        className: "",
+        html: `<div class="pothole-icon ${isWarranty ? "warranty" : ""}" style="width:14px;height:14px"></div>`,
+        iconSize: [14, 14], iconAnchor: [7, 7],
+      });
+      const m = L.marker([p.lat, p.lon], { icon });
+      m.on("click", () => selectPothole(p.id));
+      m.bindTooltip(`${p.description} (${p.source === "2gis" ? "2GIS" : "Гражданин"})`, { sticky: true });
+      m.addTo(potholeLayer);
+    }
+  }
+}
+
+// ============================================================
+// DETAIL PANEL
+// ============================================================
+function selectContract(id) {
+  STATE.selectedContract = id;
+  STATE.selectedPothole = null;
+  const c = STATE.contracts.find(x => x.id === id);
+  const w = warrantyColor(c);
+  const tickets = STATE.tickets.filter(t => t.contract_id === id);
+  const overdue = tickets.filter(t => t.status === "OVERDUE").length;
+
+  document.getElementById("detail-panel").innerHTML = `
+    <h2>${c.segment.street}</h2>
+    <div class="subtitle">${c.segment.from} — ${c.segment.to}</div>
+    <div style="margin-bottom: 16px;">
+      <span class="badge ${w.status}">${w.label}</span>
+    </div>
+
+    <div class="kv">
+      <div class="k">№ договора</div><div class="v">${c.contract_number}</div>
+      <div class="k">Дата подписания</div><div class="v">${fmt.date(c.sign_date)}</div>
+      <div class="k">Сдача работ</div><div class="v">${fmt.date(c.end_date)}</div>
+      <div class="k">Гарантия</div><div class="v">${c.warranty_months} мес.</div>
+      <div class="k">Действует до</div><div class="v">${fmt.date(c.warranty_until)}</div>
+      <div class="k">Длина участка</div><div class="v">${fmt.km(c.segment.length_m)}</div>
+      <div class="k">Сумма договора</div><div class="v" style="color: var(--accent);">${fmt.tg(c.total_sum)}</div>
+      <div class="k">На 1 м</div><div class="v">${fmt.tg(c.total_sum / c.segment.length_m)}</div>
+    </div>
+
+    <div style="background: var(--surface-2); padding: 12px; border-radius: var(--radius); margin-bottom: 16px;">
+      <div style="font-weight: 500; margin-bottom: 4px;">Подрядчик</div>
+      <div>${c.supplier_name}</div>
+      <div style="color: var(--text-muted); font-size: 12px; margin-top: 2px;">БИН: ${c.supplier_bin}</div>
+    </div>
+
+    <div style="background: var(--surface-2); padding: 12px; border-radius: var(--radius); margin-bottom: 16px;">
+      <div style="font-weight: 500; margin-bottom: 4px;">Заказчик</div>
+      <div>${c.customer_name}</div>
+      <div style="color: var(--text-muted); font-size: 12px; margin-top: 2px;">БИН: ${c.customer_bin}</div>
+    </div>
+
+    <h2 style="font-size: 14px; margin: 20px 0 8px;">Заявки по участку (${tickets.length})</h2>
+    ${tickets.length === 0 ? '<div class="subtitle">Заявок нет</div>' : tickets.map(t => {
+      const p = STATE.potholes.find(x => x.id === t.pothole_id);
+      return `
+        <div class="ticket-card">
+          <div class="title">Тикет #${t.id} <span class="badge ${t.status.toLowerCase()}">${ticketStatusLabel(t.status)}</span></div>
+          <div class="meta">${p.description} • срок до ${fmt.date(t.deadline)}</div>
+          <button class="btn small" onclick="showTicket(${t.id})">Открыть</button>
+        </div>
+      `;
+    }).join('')}
+
+    ${overdue > 0 ? `<div class="notice danger">⚠ Просрочено заявок: <b>${overdue}</b>. Сгенерированы досудебные претензии.</div>` : ''}
+
+    <a href="https://goszakup.gov.kz/ru/registry/contract" target="_blank" style="display: inline-block; margin-top: 12px; color: var(--accent); font-size: 13px;">
+      Открыть на goszakup.gov.kz →
+    </a>
+  `;
+  document.getElementById("map-info").textContent = `Выбрано: ${c.segment.street}`;
+}
+
+function selectPothole(id) {
+  STATE.selectedPothole = id;
+  const p = STATE.potholes.find(x => x.id === id);
+  const ticket = STATE.tickets.find(t => t.pothole_id === id);
+  const c = ticket ? STATE.contracts.find(x => x.id === ticket.contract_id) : null;
+
+  document.getElementById("detail-panel").innerHTML = `
+    <h2>Дефект дорожного покрытия</h2>
+    <div class="subtitle">Источник: ${p.source === "2gis" ? "2GIS" : p.source === "citizen" ? "Гражданин" : p.source}</div>
+
+    <div class="kv">
+      <div class="k">Описание</div><div class="v">${p.description}</div>
+      <div class="k">Степень</div><div class="v">${p.severity}/5</div>
+      <div class="k">Координаты</div><div class="v">${p.lat.toFixed(5)}, ${p.lon.toFixed(5)}</div>
+      <div class="k">Зарегистрирована</div><div class="v">${fmt.datetime(p.reported_at)}</div>
+      <div class="k">Фото</div><div class="v">${p.photo_count} шт.</div>
+    </div>
+
+    ${ticket ? `
+      <div class="notice ${ticket.status === "OVERDUE" ? "danger" : ticket.status === "RESOLVED" ? "success" : "warning"}">
+        ${ticket.status === "OVERDUE"
+          ? `🚨 Этот участок на <b>гарантии</b> до ${fmt.date(c.warranty_until)}. Срок устранения просрочен — автоматически сформирована досудебная претензия.`
+          : ticket.status === "RESOLVED"
+          ? `✅ Заявка выполнена подрядчиком ${c.supplier_name}.`
+          : `Этот участок на <b>гарантии</b> до ${fmt.date(c.warranty_until)}. Создан тикет #${ticket.id} подрядчику ${c.supplier_name}.`}
+      </div>
+
+      <div class="ticket-card">
+        <div class="title">Тикет #${ticket.id} <span class="badge ${ticket.status.toLowerCase()}">${ticketStatusLabel(ticket.status)}</span></div>
+        <div class="meta">Создан: ${fmt.datetime(ticket.created_at)}<br>Срок устранения: ${fmt.datetime(ticket.deadline)}</div>
+        <div class="btn-row">
+          <button class="btn small" onclick="showTicket(${ticket.id})">Подробнее</button>
+          ${STATE.role === "inspector" && ticket.status !== "RESOLVED" ? `
+            ${ticket.status === "OPEN" ? `<button class="btn small primary" onclick="updateTicket(${ticket.id}, 'IN_PROGRESS')">Взять в работу</button>` : ''}
+            <button class="btn small success" onclick="updateTicket(${ticket.id}, 'RESOLVED')">Отметить исполнено</button>
+          ` : ''}
+        </div>
+      </div>
+    ` : `
+      <div class="notice">
+        ℹ Участок не на гарантии (либо не привязан к договору).
+        Заявка будет передана в общий пул работ муниципалитета.
+      </div>
+    `}
+  `;
+  document.getElementById("map-info").textContent = `Дефект: ${p.description}`;
+}
+
+function ticketStatusLabel(s) {
+  return {OPEN: "Открыта", IN_PROGRESS: "В работе", RESOLVED: "Выполнена", OVERDUE: "Просрочена"}[s] || s;
+}
+
+// ============================================================
+// TICKET OPERATIONS
+// ============================================================
+function showTicket(id) {
+  const t = STATE.tickets.find(x => x.id === id);
+  const p = STATE.potholes.find(x => x.id === t.pothole_id);
+  const c = STATE.contracts.find(x => x.id === t.contract_id);
+  const claim = STATE.claims.find(x => x.ticket_id === id);
+
+  // Show on map view
+  map.setView([p.lat, p.lon], 16);
+  selectPothole(p.id);
+
+  if (claim && STATE.role !== "inspector") {
+    openClaim(claim.id);
+  }
+}
+
+function updateTicket(id, newStatus) {
+  const t = STATE.tickets.find(x => x.id === id);
+  t.status = newStatus;
+  if (newStatus === "RESOLVED") t.resolved_at = new Date().toISOString();
+  toast(`Тикет #${id} → ${ticketStatusLabel(newStatus)}`, "success");
+  renderAll();
+  if (STATE.selectedPothole) selectPothole(STATE.selectedPothole);
+  renderTickets();
+}
+
+function openClaim(id) {
+  const cl = STATE.claims.find(x => x.id === id);
+  const t = STATE.tickets.find(x => x.id === cl.ticket_id);
+  const p = STATE.potholes.find(x => x.id === t.pothole_id);
+  const c = STATE.contracts.find(x => x.id === t.contract_id);
+
+  document.getElementById("claim-content").innerHTML = `
+    <div class="kv">
+      <div class="k">Номер</div><div class="v">${cl.claim_number}</div>
+      <div class="k">Тикет</div><div class="v">#${t.id}</div>
+      <div class="k">Подрядчик</div><div class="v">${c.supplier_name}<br><span style="color:var(--text-muted);font-size:12px;">БИН ${c.supplier_bin}</span></div>
+      <div class="k">Сумма требования</div><div class="v">${fmt.tg(cl.amount_claimed)}</div>
+      <div class="k">Просрочка</div><div class="v">${cl.days_overdue} дн.</div>
+    </div>
+
+    <div class="claim-doc">
+      <div style="text-align: right; margin-bottom: 12px;">
+        <b>Кому:</b> ${c.supplier_name}<br>
+        БИН: ${c.supplier_bin}<br><br>
+        <b>От:</b> ${c.customer_name}<br>
+        БИН: ${c.customer_bin}<br>
+        Исх. № ${cl.claim_number} от ${fmt.date(new Date())}
+      </div>
+
+      <h3>ДОСУДЕБНАЯ ПРЕТЕНЗИЯ<br>о ненадлежащем исполнении гарантийных обязательств</h3>
+
+      <p>Между ${c.customer_name} (далее — Заказчик) и ${c.supplier_name} (далее — Подрядчик)
+      ${fmt.date(c.sign_date)} был заключён договор № ${c.contract_number} на выполнение работ
+      по укладке асфальтобетонного покрытия на участке ${c.segment.street}
+      (от ${c.segment.from} до ${c.segment.to}).</p>
+
+      <p>Согласно условиям договора, Подрядчик предоставил гарантию качества
+      сроком на ${c.warranty_months} месяцев, действующую до ${fmt.date(c.warranty_until)}.</p>
+
+      <p>${fmt.date(p.reported_at)} в адрес Подрядчика была направлена заявка
+      № ${t.id} об устранении дефекта дорожного покрытия (${p.description}),
+      выявленного на гарантийном участке. Срок устранения, предусмотренный договором —
+      до ${fmt.date(t.deadline)}.</p>
+
+      <p><b>На дату составления настоящей претензии дефект Подрядчиком не устранён
+      (просрочка ${cl.days_overdue} дн.).</b></p>
+
+      <p>На основании статей 350 и 360 Гражданского кодекса РК, требуем:</p>
+      <ol>
+        <li>В течение 10 (десяти) календарных дней устранить выявленный дефект.</li>
+        <li>Уплатить пеню в размере <b>${fmt.tg(cl.amount_claimed)}</b>
+        (0,1% от стоимости договора × ${cl.days_overdue} дн. просрочки).</li>
+      </ol>
+
+      <p>В случае неудовлетворения требований в указанный срок Заказчик
+      оставляет за собой право обратиться в суд.</p>
+
+      <p style="margin-top: 24px;">Главный юрисконсульт _______________</p>
+    </div>
+  `;
+  document.getElementById("claim-modal").classList.add("active");
+}
+
+function closeModal() { document.getElementById("claim-modal").classList.remove("active"); }
+
+function signClaim() {
+  toast("Претензия подписана ЭЦП и отправлена подрядчику на e-mail и через eOtinish", "success");
+  closeModal();
+}
+
+// ============================================================
+// TABS
+// ============================================================
+document.querySelectorAll(".tab").forEach(b => {
+  b.addEventListener("click", () => {
+    const t = b.dataset.tab;
+    STATE.tab = t;
+    document.querySelectorAll(".tab").forEach(x => x.classList.toggle("active", x === b));
+    document.getElementById("map-view").style.display = (t === "map") ? "grid" : "none";
+    document.getElementById("tickets-view").classList.toggle("active", t === "tickets");
+    document.getElementById("claims-view").classList.toggle("active", t === "claims");
+    document.getElementById("citizen-view").classList.toggle("active", t === "citizen");
+    if (t === "tickets") renderTickets();
+    if (t === "claims") renderClaims();
+  });
+});
+
+function renderTickets() {
+  const f = STATE.ticketFilter;
+  const rows = STATE.tickets.filter(t => f === "all" || t.status === f);
+  document.getElementById("tickets-tbody").innerHTML = rows.length === 0
+    ? '<tr><td colspan="7" style="text-align:center;color:var(--text-muted);padding:24px;">Заявок нет</td></tr>'
+    : rows.map(t => {
+      const p = STATE.potholes.find(x => x.id === t.pothole_id);
+      const c = STATE.contracts.find(x => x.id === t.contract_id);
+      return `
+        <tr class="clickable" onclick="goToTicket(${t.id})">
+          <td>#${t.id}</td>
+          <td>${fmt.date(t.created_at)}</td>
+          <td>${c.segment.street}<br><span style="color:var(--text-muted);font-size:12px;">${p.description}</span></td>
+          <td>${c.supplier_name}</td>
+          <td>${fmt.date(t.deadline)}</td>
+          <td><span class="badge ${t.status.toLowerCase()}">${ticketStatusLabel(t.status)}</span></td>
+          <td>${STATE.role === "inspector" && t.status === "OPEN" ? `<button class="btn small" onclick="event.stopPropagation(); updateTicket(${t.id},'IN_PROGRESS')">В работу</button>` : ''}
+              ${STATE.role === "inspector" && t.status !== "RESOLVED" ? `<button class="btn small success" onclick="event.stopPropagation(); updateTicket(${t.id},'RESOLVED')">Выполнено</button>` : ''}
+          </td>
+        </tr>`;
+    }).join('');
+}
+function goToTicket(id) {
+  // переключаемся на карту с фокусом на яме
+  document.querySelector(".tab[data-tab='map']").click();
+  showTicket(id);
+}
+
+document.querySelectorAll(".ticket-filter").forEach(b => {
+  b.addEventListener("click", () => {
+    document.querySelectorAll(".ticket-filter").forEach(x => x.classList.remove("active"));
+    b.classList.add("active");
+    STATE.ticketFilter = b.dataset.filter;
+    renderTickets();
+  });
+});
+
+function renderClaims() {
+  document.getElementById("claims-tbody").innerHTML = STATE.claims.length === 0
+    ? '<tr><td colspan="7" style="text-align:center;color:var(--text-muted);padding:24px;">Претензий нет — все заявки выполнены в срок</td></tr>'
+    : STATE.claims.map(cl => {
+      const t = STATE.tickets.find(x => x.id === cl.ticket_id);
+      const c = STATE.contracts.find(x => x.id === t.contract_id);
+      return `
+        <tr class="clickable" onclick="openClaim(${cl.id})">
+          <td>${cl.claim_number}</td>
+          <td>${fmt.date(cl.created_at)}</td>
+          <td>#${t.id}</td>
+          <td>${c.supplier_name}</td>
+          <td>${fmt.tg(cl.amount_claimed)}</td>
+          <td><span class="badge ${cl.status.toLowerCase()}">${cl.status === "DRAFT" ? "Черновик" : cl.status}</span></td>
+          <td><button class="btn small" onclick="event.stopPropagation(); openClaim(${cl.id})">Открыть</button></td>
+        </tr>`;
+    }).join('');
+}
+
+// ============================================================
+// CITIZEN FORM
+// ============================================================
+const photoState = [];
+document.getElementById("cit-photo-drop").addEventListener("click", () => document.getElementById("cit-photo-input").click());
+document.getElementById("cit-photo-input").addEventListener("change", (e) => {
+  for (const f of e.target.files) {
+    const reader = new FileReader();
+    reader.onload = ev => {
+      photoState.push(ev.target.result);
+      const img = document.createElement("img");
+      img.src = ev.target.result;
+      document.getElementById("cit-photos").appendChild(img);
+    };
+    reader.readAsDataURL(f);
+  }
+});
+
+document.getElementById("cit-submit").addEventListener("click", () => {
+  const desc = document.getElementById("cit-description").value;
+  const iin = document.getElementById("cit-iin").value;
+  const loc = document.getElementById("cit-location").value;
+  const sendEot = document.getElementById("cit-eotinish").checked;
+
+  if (!desc || !iin) {
+    toast("Заполните ИИН и описание", "warning");
+    return;
+  }
+
+  // Имитируем сохранение + auto-match
+  toast("Заявка зарегистрирована в системе. №REQ-" + Math.floor(Math.random()*100000), "success");
+  if (sendEot) {
+    setTimeout(() => toast("Опубликована в eOtinish. Регистрационный № " + Math.floor(Math.random()*1000000), "success"), 1200);
+  }
+  setTimeout(() => toast("Проверена геопривязка к гарантийным договорам...", ""), 2400);
+});
+
+document.getElementById("cit-reset").addEventListener("click", () => {
+  document.querySelectorAll("#citizen-view input, #citizen-view textarea").forEach(el => {
+    if (el.type === "checkbox") el.checked = true; else el.value = "";
+  });
+  document.getElementById("cit-photos").innerHTML = "";
+  photoState.length = 0;
+});
+
+// клик на карте — заполнить координаты в форму гражданина
+map.on("click", e => {
+  document.getElementById("cit-location").value = `${e.latlng.lat.toFixed(5)}, ${e.latlng.lng.toFixed(5)}`;
+});
+
+// ============================================================
+// FILTERS / ROLE
+// ============================================================
+["filter-warranty", "filter-supplier", "show-segments", "show-potholes"].forEach(id => {
+  document.getElementById(id).addEventListener("change", renderMap);
+});
+
+document.getElementById("role-select").addEventListener("change", e => {
+  STATE.role = e.target.value;
+  toast("Роль изменена: " + e.target.options[e.target.selectedIndex].text);
+  if (STATE.selectedPothole) selectPothole(STATE.selectedPothole);
+  if (STATE.tab === "tickets") renderTickets();
+});
+
+// ============================================================
+// STATS
+// ============================================================
+function renderStats() {
+  document.getElementById("stat-contracts").textContent = STATE.contracts.length;
+  const sum = STATE.contracts.reduce((a, c) => a + c.total_sum, 0);
+  document.getElementById("stat-sum").textContent = (sum / 1e9).toFixed(2) + " млрд ₸";
+  document.getElementById("stat-warranties").textContent = STATE.contracts.filter(c => new Date(c.warranty_until) > today).length;
+  document.getElementById("stat-overdue").textContent = STATE.tickets.filter(t => t.status === "OVERDUE").length;
+
+  // populate supplier filter
+  const suppliers = [...new Map(STATE.contracts.map(c => [c.supplier_bin, c.supplier_name])).entries()];
+  const sel = document.getElementById("filter-supplier");
+  if (sel.options.length <= 1) {
+    for (const [bin, name] of suppliers) {
+      const opt = document.createElement("option");
+      opt.value = bin; opt.textContent = name;
+      sel.appendChild(opt);
+    }
+  }
+}
+
+// ============================================================
+// TOAST
+// ============================================================
+function toast(msg, kind = "") {
+  const el = document.createElement("div");
+  el.className = "toast " + kind;
+  el.textContent = msg;
+  document.getElementById("toast-host").appendChild(el);
+  setTimeout(() => el.remove(), 4500);
+}
+
+// ============================================================
+// INIT
+// ============================================================
+function renderAll() {
+  autoMatchPotholes();
+  renderMap();
+  renderStats();
+}
+renderAll();
+
+// Информационный приветственный toast
+setTimeout(() => toast("Загружено 8 договоров и 10 отметок дефектов из 2GIS + граждан", ""), 600);
+setTimeout(() => {
+  const ov = STATE.tickets.filter(t => t.status === "OVERDUE").length;
+  if (ov > 0) toast(`Внимание: ${ov} заявок просрочено — сгенерированы досудебные претензии`, "danger");
+}, 2200);
+
+</script>
+</body>
+</html>
